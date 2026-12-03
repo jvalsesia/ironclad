@@ -76,7 +76,7 @@ Per run:
 
 2. **Wave directory** at `.claude/worktrees/.wave-<run-id>/` containing:
    - `wave.lock` — wave-level PID lockfile.
-   - `wave.meta` — key=value: wave-tag, started_at, max_parallel, team_timeout, tail, selected_features.
+   - `wave.meta` — key=value: wave-tag, started_at, max_parallel, team_timeout, forge, tail, selected_features.
    - `status/F<ID>.status` — one terminal status file per team, written by the team driver on `claude` exit.
    - `wave-status.md` — final consolidated artifact (see template in `references/wave-status-template.md`).
 
@@ -157,7 +157,7 @@ For each selected feature, run two checks:
 
 Either prompt aborting takes the whole wave with it. Same reason as **a)**: keeps the semantics simple.
 
-2.4 — **Pre-flight `gh` check.** First check the binary exists: `command -v gh >/dev/null 2>&1`. If absent, abort: `"gh CLI not installed; PR creation requires it. Install it with your platform's package manager (e.g. 'brew install gh', 'sudo apt install gh') and retry."`. Then run `gh auth status`. If not authenticated, abort: `"gh CLI not authenticated; PR creation will fail. Run 'gh auth login' and retry."`. Cheaper to fail here than after 30min of cycle work.
+2.4 — **Pre-flight forge CLI check.** Detect the forge from the `origin` remote: `git remote get-url origin`; a host containing `gitlab` means GitLab (CLI `glab`, merge requests), anything else means GitHub (CLI `gh`, pull requests). `IRONCLAD_FORGE=gitlab|github` overrides detection. Record the choice as `forge=<github|gitlab>` in `wave.meta` (Step 3.1). First check the binary exists: `command -v <cli> >/dev/null 2>&1`. If absent, abort: `"<cli> not installed; PR/MR creation requires it. Install it with your platform's package manager (e.g. 'brew install gh' / 'brew install glab') and retry."`. Then run `<cli> auth status`. If not authenticated, abort: `"<cli> not authenticated; PR/MR creation will fail. Run '<cli> auth login' and retry."`. Cheaper to fail here than after 30min of cycle work. `team-driver.sh` exports that value as `IRONCLAD_FORGE` for its team's `/ironclad:implement-and-evaluate`, so every team uses the CLI checked here (a tmux window inherits the tmux server's environment, not this session's, so an override set here would not otherwise reach the teams).
 
 ### Step 3 — Initialize wave artifacts
 
@@ -169,6 +169,7 @@ started_at=<ISO-8601>
 max_parallel=<N>
 team_timeout=<Nm>
 progress_path=<absolute path or empty>
+forge=<github|gitlab>
 tail=<verbatim Family 3 tail>
 selected_features=F03:video-upload,F05:transcription,F07:admin-panel
 ```
@@ -191,10 +192,10 @@ Make all of them executable (`chmod +x`). The skill ships them with the executab
 
 4.1 — **For each selected feature**, create the worktree:
 ```
-git worktree add -b feat/F<ID>-<slug> .claude/worktrees/F<ID>-<slug> main
+git worktree add -b feat/F<ID>-<slug> .claude/worktrees/F<ID>-<slug> <default-branch>
 ```
 
-If the project's default branch is not `main`, substitute. (Determine via `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`; cache it.)
+`<default-branch>` is the project's default branch, which is not always `main`. Determine it with the forge-agnostic `git symbolic-ref --short refs/remotes/origin/HEAD` (strip the `origin/` prefix; fall back to `git remote show origin | sed -n 's/.*HEAD branch: //p'`); cache it.
 
 4.2 — **Create the tmux session and dashboard window**:
 ```
@@ -338,7 +339,7 @@ Atomic write the merged file (read-modify-write the whole file once — single-w
 If a journal is missing or unparseable in either regime, log a soft-fail and skip that team's reconcile (the file keeps its prior state).
 
 7.2 — **Cleanup worktrees**:
-- For each team with `status=success`: delete its worktree unless `keep worktrees` was set (`git worktree remove .claude/worktrees/F<ID>-<slug>`). The branch and PR remain on GitHub.
+- For each team with `status=success`: delete its worktree unless `keep worktrees` was set (`git worktree remove .claude/worktrees/F<ID>-<slug>`). The branch and PR/MR remain on the remote.
 - For each team with non-success status: keep the worktree and the tmux window unless `clean worktrees` was set (and even then, NOT for `timeout` teams).
 
 7.3 — **Write `wave-status.md`** at `.claude/worktrees/.wave-<run-id>/wave-status.md` per `references/wave-status-template.md`.
@@ -437,13 +438,13 @@ In both regimes, `wave-status.md` is the canonical wave-level snapshot (always w
 - **Selected feature has same-wave dependency** → abort with the offending pair. The skill explicitly does NOT topo-sort intra-wave; that's a misuse signal (PRD should split the wave).
 - **Selected feature's deps include cross-wave deps not yet `done`** → abort with the offending dep + status. User implements deps first.
 - **Worktree exists from prior run** → interactive prompt (Step 2.3). If user declines, abort the whole wave.
-- **`gh` not authenticated** → abort upfront in Step 2.4. PR creation would fail at end of every team otherwise.
+- **Forge CLI (`gh` / `glab`) not authenticated** → abort upfront in Step 2.4. PR/MR creation would fail at end of every team otherwise.
 - **`git worktree add` fails** (uncommitted changes in main? branch already exists?) → abort with the git error; cleanup any worktrees already created in this run.
 - **A team's `/ironclad:implement-and-evaluate` aborts pre-phase** (missing dep, contract empty) → its journal's final-verdict captures this; status file gets `status=aborted`. Other teams continue.
 - **Wall-clock timeout fires** → `wave-tick.sh` kills that team's tmux window (`tmux kill-window`) and writes `status=timeout`. Worktree preserved. Other teams continue.
 - **All teams timeout** → consolidated report shows N timeouts. Wave status = `all-failed`. User investigates each worktree.
 - **Team's claude process crashes without writing journal final-verdict** → status file shows `status=running` (driver never got to write terminal). Main treats as `aborted` after timeout fires; logs `crashed-without-status` in soft-fails.
-- **PR collision: two teams' PRs touch the same files** → not the skill's problem. Each `/ironclad:implement-and-evaluate` resolves merge conflicts at its own Step 7. If the user later merges both PRs in sequence, GitHub handles the human merge of the second.
+- **PR collision: two teams' PRs touch the same files** → not the skill's problem. Each `/ironclad:implement-and-evaluate` resolves merge conflicts at its own Step 7. If the user later merges both PRs in sequence, the forge (GitHub or GitLab) handles the human merge of the second.
 - **Main Claude Ctrl-C / SIGTERM** → teams continue in tmux. No consolidated chat report emitted. User can manually `tmux attach -t iaet-<wave-tag>-<run-id>`. The tmux session was created detached (`new-session -d`) precisely so it outlives the Main session.
 - **`max-parallel=1`** → fully serial wave; still runs in worktrees + tmux for isolation. Useful for debugging cross-feature contention hypotheses.
 - **`max-parallel=N` larger than number of features** → no throttling; everyone spawns immediately. Fine.
@@ -456,7 +457,7 @@ In both regimes, `wave-status.md` is the canonical wave-level snapshot (always w
 - **Branch `feat/F<ID>-<slug>` exists from a prior run but worktree was already removed** → caught by Step 2.3 (b); interactive prompt to force-delete. Decline aborts the wave.
 - **Multiple folders match `docs/F<ID>-*/`** (e.g., `F03-video-upload-old/` lingering next to `F03-video-upload/`) → Step 1.4 aborts with the candidate list. User resolves manually.
 - **`stop.sh --clean` fails inside a stale worktree during Step 2.3 cleanup** (e.g., DB already dropped, scripts changed shape) → swallow the error; the subsequent `git worktree remove --force` is what actually frees the path. Log a soft-fail.
-- **`gh` CLI not installed** → caught by Step 2.4 `command -v gh` precheck, distinct from `gh auth status` failures.
+- **Forge CLI (`gh` / `glab`) not installed** → caught by Step 2.4 `command -v` precheck, distinct from `auth status` failures.
 - **Linux vs macOS host** → both are supported. Timestamp parsing goes through `iso_to_epoch` (BSD `date -j -f` with a GNU `date -d` fallback) in the dashboard and in the Step 6 tick. Pane splits use `-l <N>%`, which needs tmux ≥ 3.1. The ports pane needs `lsof` on PATH; without it that pane prints a notice and exits, and the rest of the wave is unaffected.
 - **Long wave with `max-parallel < total`** → first batch dispatches in Step 5; remaining features go to `queue.txt` and Step 6's polling tick respawns them as slots open. No single Bash call exceeds the platform timeout because each tick is short-lived.
 - **`progress-path=<relative path>`** (e.g., `progress-path=docs/prd_progress.json`) → resolved per-team relative to each team's CWD (their worktree), so each team writes to its own branch's copy — same as Regime A. Only an **absolute** `progress-path` produces shared-file semantics (Regime B). The skill does not normalize relative→absolute.

@@ -286,9 +286,19 @@ If the final status is `success`, proceed to **Step 7 — PR creation flow**. Fo
 
 ### Step 7 — PR creation flow (only on `success`)
 
-Triggered exclusively when Step 6 computed `success`. Goal: open a pull request from the current feature branch to the project's default branch, with the feature integrated against the latest default-branch state.
+Triggered exclusively when Step 6 computed `success`. Goal: open a pull request (GitHub) or merge request (GitLab) from the current feature branch to the project's default branch, with the feature integrated against the latest default-branch state.
 
-**7.1 — Safety check.** Determine the project's default branch via `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` (e.g., `main`). If the current branch (`git branch --show-current`) equals the default branch, abort PR creation and finalize with status `success` plus a chat-report warning: `"Cannot open PR from default branch <main> to itself. Re-invoke from a feature branch if you want a PR."`. The work itself is still done; only the PR step is skipped.
+**Forge detection.** The forge CLI is chosen from the `origin` remote: run `git remote get-url origin`; a host containing `gitlab` means GitLab (use `glab`, merge requests), anything else means GitHub (use `gh`, pull requests). `IRONCLAD_FORGE=gitlab|github` overrides detection. Below, "PR" also means "merge request".
+
+| Action | GitHub (`gh`) | GitLab (`glab`) |
+|---|---|---|
+| Auth check | `gh auth status` | `glab auth status` |
+| Default branch (both forges) | `git symbolic-ref --short refs/remotes/origin/HEAD`, strip the `origin/` prefix; fall back to `git remote show origin \| sed -n 's/.*HEAD branch: //p'` | same |
+| Existing PR for the branch | `gh pr list --head <branch> --json url,number --limit 1` | `glab mr list --source-branch <branch> -F json` (open MRs only; take `.[0].web_url` and `.[0].iid`) |
+| Create PR | `gh pr create --title "<title>" --body "<body>"` | `glab mr create --source-branch <branch> --target-branch <default-branch> --title "<title>" --description "<body>" --yes --no-editor` |
+| Open `[F<ID>]` issue | `gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5` | `glab issue list --search "[F<ID>]" --in title -O json --per-page 5` (open by default; the number is `iid`, the URL is `web_url`) |
+
+**7.1 — Safety check.** Determine the project's default branch with the forge-agnostic command from the table above (e.g., `main` or `master`). If the current branch (`git branch --show-current`) equals the default branch, abort PR creation and finalize with status `success` plus a chat-report warning: `"Cannot open PR from default branch <main> to itself. Re-invoke from a feature branch if you want a PR."`. The work itself is still done; only the PR step is skipped.
 
 **7.2 — Sync with the default branch.** Fetch and merge the latest default branch into the current feature branch. Operates on whatever branch is checked out — works correctly inside a `git worktree`.
 
@@ -346,9 +356,7 @@ If push fails (auth denied, remote rejected, network), finalize with status `suc
 
 **7.6 — Check for an existing PR.**
 
-```
-gh pr list --head <branch> --json url,number --limit 1
-```
+Use the "Existing PR for the branch" command from the forge table (`gh pr list --head <branch> --json url,number --limit 1` on GitHub, `glab mr list --source-branch <branch> -F json` on GitLab).
 
 If an existing PR is returned: skip creation; record its URL in the chat report ("Existing PR updated: `<url>`"). The previous push (Step 7.5) already updated the PR's diff and triggers any CI bound to it.
 
@@ -361,14 +369,15 @@ Sources for the placeholders the orchestrator does not already have in memory:
 - **`<Feature Name>`** — derive from the feature folder name. Strip the `F<ID>-` prefix, replace hyphens with spaces, title-case each word. Example: `F03-video-upload` → `Video Upload`. Do NOT open the PRD just for this.
 - **`<verbatim AC text>` for the AC checklist** — read from the **latest `eval-report-<ts>.md`** of this run (path is in the journal). Its `## Coverage Manifest` table has every in-scope AC verbatim in the first column with a tri-state mark; since Step 6 reached `success` here, every row is `✓ verified`. Copy each first-column cell as a checklist line. This avoids re-parsing the PRD or contract.
 - **`<2–3 sentence summary>`** — read the target feature's section in the PRD's Section 6 (Functionalities). Pull the first 1–2 sentences of the `Capabilities` block and, if needed, one sentence of `Experience`. Trim aggressively — this is a PR summary, not a spec. If the PRD is not locatable for any reason, fall back to a one-liner: `"Implements F<ID> per its contract; see Acceptance Criteria below."` Do NOT block PR creation on PRD reading.
-- **`<Closes #N>` (optional auto-link)** — query GitHub for an open tracking issue created earlier by `spec-writer`:
+- **`<Closes #N>` (optional auto-link)** — query the forge for an open tracking issue created earlier by `spec-writer`, using the "Open `[F<ID>]` issue" command from the forge table:
   ```
-  gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5
+  gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5      # GitHub
+  glab issue list --search "[F<ID>]" --in title -O json --per-page 5                       # GitLab (number = iid, url = web_url)
   ```
   - Zero matches → omit the `## Closes` section entirely from the body. This is the expected case when the user did not opt into issue creation at spec time.
   - Exactly one match → set `<N>` to that issue's `number` and include the `## Closes` section.
   - Multiple matches → use the **first** result's `number`, log a soft-fail in the journal naming all matched issue URLs (so the user can manually consolidate), and include the `## Closes` section with the first.
-  - `gh` failure → omit the `## Closes` section, log a soft-fail in the journal, and continue. PR creation is never blocked on issue lookup.
+  - `gh` / `glab` failure → omit the `## Closes` section, log a soft-fail in the journal, and continue. PR creation is never blocked on issue lookup.
 
 Build the title:
 ```
@@ -415,18 +424,25 @@ Closes #<N>
 🤖 Auto-generated. Every acceptance criterion above was exercised end-to-end against the contract.
 ````
 
-The `## Closes` section in the template above is **conditional**: emit the section header AND its `Closes #<N>` line only when the `gh issue list` lookup matched at least one open issue. When the lookup returned zero matches (or `gh` failed), strip the entire `## Closes` block from the body — do NOT emit an empty section.
+The `## Closes` section in the template above is **conditional**: emit the section header AND its `Closes #<N>` line only when the issue lookup matched at least one open issue. When the lookup returned zero matches (or the forge CLI failed), strip the entire `## Closes` block from the body — do NOT emit an empty section.
 
-Invoke:
+Invoke the "Create PR" command from the forge table:
 
 ```
+# GitHub
 gh pr create --title "<title>" --body "$(cat <<'EOF'
+<body content above>
+EOF
+)"
+
+# GitLab
+glab mr create --source-branch <branch> --target-branch <default-branch> --title "<title>" --yes --no-editor --description "$(cat <<'EOF'
 <body content above>
 EOF
 )"
 ```
 
-Capture the returned PR URL. If `gh pr create` fails, finalize with status `success` plus a chat-report warning naming the failure and the manual command to retry.
+Capture the returned PR/MR URL. If the create command fails, finalize with status `success` plus a chat-report warning naming the failure and the manual command to retry.
 
 ### Step 8 — Finalize
 
@@ -542,9 +558,10 @@ The orchestrator's annotation is purely for forensic clarity in the JSON. The jo
 - Honor the orchestrator-level overrides exactly (`max N retries`, `no retries`, `unlimited retries`, `pause between cycles`, `keep eval env`, `progress-path=<path>`) and forward everything else into the cycle-0 implementer prompt.
 - Release the lockfile on any termination path, including aborts.
 - Forward `progress-path=<path>` to every sub-skill subagent prompt when received as input, so `implement-feature`, `evaluator`, and `fix-runner` all write to the same `prd_progress.json`. Append orchestrator-level `failure_reason` per **PROGRESS TRACKING** at Step 8 in `exhausted` / `stuck` / `aborted` cases; write `status="pr-blocked"` plus `failure_reason` in the `pr-blocked` case.
-- When Step 6 computes `success`, run Step 7 (PR creation flow): safety-check the current branch is not the default branch, fetch + merge `origin/<default>`, dispatch `fix-runner` Mode B if conflicts arise, re-evaluate after the merge, push the branch, then `gh pr create` with the canonical title (`feat(F<ID>): <Feature Name>`) and the body template documented in Step 7. Skip Step 7 cleanly (warn in chat report, status stays `success`) when the branch is the default branch, push fails, or `gh pr create` fails — the work is done; only the announcement step couldn't complete.
-- Detect existing PRs via `gh pr list --head <branch>` before `gh pr create`; if present, push only and report the existing URL.
-- Look up the matching open `[F<ID>]` issue (created by `spec-writer`) via `gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5` immediately before composing the PR body in Step 7.7. When a match exists, inject `## Closes\n\nCloses #<N>` into the body so GitHub auto-closes the issue on merge; when none exists or `gh` fails, omit the section entirely and continue.
+- When Step 6 computes `success`, run Step 7 (PR creation flow): safety-check the current branch is not the default branch, fetch + merge `origin/<default>`, dispatch `fix-runner` Mode B if conflicts arise, re-evaluate after the merge, push the branch, then `gh pr create` (GitHub) / `glab mr create` (GitLab) with the canonical title (`feat(F<ID>): <Feature Name>`) and the body template documented in Step 7. Skip Step 7 cleanly (warn in chat report, status stays `success`) when the branch is the default branch, push fails, or PR/MR creation fails — the work is done; only the announcement step couldn't complete.
+- Detect the forge from `origin` (see Step 7's forge table) and use `gh` on GitHub or `glab` on GitLab; never assume GitHub.
+- Detect existing PRs/MRs (`gh pr list --head <branch>` / `glab mr list --source-branch <branch>`) before creating one; if present, push only and report the existing URL.
+- Look up the matching open `[F<ID>]` issue (created by `spec-writer`) via the forge's issue-lookup command (Step 7's forge table) immediately before composing the PR body in Step 7.7. When a match exists, inject `## Closes\n\nCloses #<N>` into the body so the forge auto-closes the issue on merge; when none exists or the forge CLI fails, omit the section entirely and continue.
 
 **Never:**
 

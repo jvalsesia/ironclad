@@ -86,6 +86,14 @@ if [ -n "$tail_override" ]; then
     ie_input="$ie_input $tail_override"
 fi
 
+# Pin the forge Step 2.4 checked (wave.meta `forge=`), so the team opens its PR/MR
+# with the same CLI. tmux windows inherit the tmux server's environment, not the
+# caller's, so an IRONCLAD_FORGE set in the main session would not reach us.
+forge="$(awk -F= '$1=="forge" { sub(/^[^=]+=/, ""); print; exit }' "$wave_dir/wave.meta" 2>/dev/null)"
+case "$forge" in
+    github|gitlab) export IRONCLAD_FORGE="$forge" ;;
+esac
+
 # Run claude interactively in this pane so the user can watch.
 # We use `claude` with the slash command; --dangerously-skip-permissions is intentional
 # inside the worktree (the wave consented to autonomous execution).
@@ -144,7 +152,8 @@ if [ -n "$journal" ] && [ -f "$journal" ]; then
 
     # Try to find a PR URL in the journal. Empty string if no match — `|| true`
     # because pipefail would otherwise propagate grep's exit-1 (no match).
-    pr_url="$( { grep -oE 'https://github\.com/[^[:space:]]+/pull/[0-9]+' "$journal" || true; } | tail -n1)"
+    # Matches GitHub PRs (.../pull/N) and GitLab MRs (.../-/merge_requests/N).
+    pr_url="$( { grep -oE 'https://[^[:space:]]+/(pull/[0-9]+|-/merge_requests/[0-9]+)' "$journal" || true; } | tail -n1)"
 else
     abort_reason="journal-not-found"
 fi

@@ -78,7 +78,7 @@ Things to know:
 
 - [Claude Code](https://claude.com/claude-code).
 - `git` in the target project. The implementation skills commit as they go.
-- `gh`, authenticated, for the steps that open or read pull requests (`implement-and-evaluate`, and `fix-runner` when given a PR).
+- `gh` (GitHub remotes) or `glab` (GitLab remotes), authenticated, for the steps that open or read pull/merge requests and issues (`implement-and-evaluate`, `spec-writer`, and `fix-runner` when given a PR). The forge is detected from the `origin` URL; set `IRONCLAD_FORGE=gitlab|github` to override.
 - `node` and `cargo` for the `clean-arch` gates.
 - `tmux`, `watch`, `lsof` and the `claude` CLI on `PATH` for `implement-and-evaluate-tmux`.
 

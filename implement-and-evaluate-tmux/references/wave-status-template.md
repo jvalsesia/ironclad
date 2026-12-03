@@ -31,6 +31,8 @@ Both follow the same structure: a compact summary at the top, then a per-failing
 | F05 | transcription     | ✗ stuck           | 4 | 18m | —                                    | docs/F05-transcription/orchestration-<ts>.md |
 | F07 | admin-panel       | ✓ success         | 1 | 12m | #143 https://github.com/.../pull/143 | docs/F07-admin-panel/orchestration-<ts>.md |
 
+On GitLab the PR column holds the merge request instead: `!142 https://gitlab.com/.../-/merge_requests/142`.
+
 **PRs opened:** `<M>` of `<N>`
 
 ---

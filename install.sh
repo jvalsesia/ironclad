@@ -52,7 +52,7 @@ report() { printf '  %-10s %s\n' "$1" "$2"; }
 tools_of() {
     case "$1" in
         clean-arch)                  echo "node cargo" ;;
-        implement-and-evaluate)      echo "git gh" ;;
+        implement-and-evaluate)      echo "git" ;;   # plus gh or glab, checked below
         implement-and-evaluate-tmux) echo "tmux git" ;;
     esac
 }
@@ -218,5 +218,10 @@ for name in $skills; do
     for tool in $(tools_of "$name"); do
         command -v "$tool" >/dev/null 2>&1 || warn "$name needs \`$tool\`, which is not on PATH"
     done
+    case "$name" in
+        implement-and-evaluate|spec-writer)
+            command -v gh >/dev/null 2>&1 || command -v glab >/dev/null 2>&1 \
+                || warn "$name needs \`gh\` (GitHub) or \`glab\` (GitLab), and neither is on PATH" ;;
+    esac
 done
 say "done; start a new Claude Code session (or run /reload-plugins) and use /$PLUGIN:<skill>"

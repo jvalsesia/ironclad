@@ -37,7 +37,7 @@ Accept free-form input from the user. The user may reference the feature by ID (
 - If the input is ambiguous (e.g., "upload" matches multiple features), confirm with the user before proceeding.
 - If the referenced feature does not exist in the PRD, list available features from Section 8 and ask the user to clarify.
 
-**Optional flag:** the input may include `create-issue` (anywhere). When present, the skill will create a GitHub tracking issue for the feature in Step 6 without prompting. When absent in single-feature mode, Step 6 will ask the user `y/n` before creating; when absent in batch mode, the orchestrator's consolidated plan (B.4) asks once and the answer applies to every feature in the batch. See **Step 6** for the issue creation flow and **Batch Mode** for the batch interaction.
+**Optional flag:** the input may include `create-issue` (anywhere). When present, the skill will create a tracking issue (GitHub or GitLab) for the feature in Step 6 without prompting. When absent in single-feature mode, Step 6 will ask the user `y/n` before creating; when absent in batch mode, the orchestrator's consolidated plan (B.4) asks once and the answer applies to every feature in the batch. See **Step 6** for the issue creation flow and **Batch Mode** for the batch interaction.
 
 **PRD is mandatory.** If no PRD is found in the project, stop and instruct the user to generate one first with the `prd-writer` skill. Do not fall back to an unstructured interview.
 
@@ -290,20 +290,21 @@ Aborting all three files (not only the contract) keeps the feature folder consis
 
 ### Step 6: Issue Creation (optional)
 
-After Step 5 saves the three files successfully, decide whether to open a GitHub tracking issue for this feature.
+After Step 5 saves the three files successfully, decide whether to open a tracking issue (GitHub via `gh`, GitLab via `glab`) for this feature. The forge is detected from `git remote get-url origin`: a host containing `gitlab` means GitLab, anything else GitHub; `IRONCLAD_FORGE=gitlab|github` overrides.
 
 **6.1 — Decide whether to create.**
 
 - If `create-issue` flag was present in the input → proceed to 6.2 without prompting.
-- If absent (single-feature mode) → ask the user: `"Create a GitHub issue for F<ID> <Feature Name>? (y/n)"`. Proceed to 6.2 only on `y` / `yes` / `sim`. Any other answer (or `n`) skips creation entirely; jump to Step 7.
+- If absent (single-feature mode) → ask the user: `"Create an issue for F<ID> <Feature Name>? (y/n)"`. Proceed to 6.2 only on `y` / `yes` / `sim`. Any other answer (or `n`) skips creation entirely; jump to Step 7.
 - If absent (Batch Mode) → the orchestrator already asked once in B.4 and propagated the decision. Sub-agent treats the absence-here as "don't create" because the orchestrator only forwards `create-issue` when the user opted in. Skip to Step 7.
 
 **6.2 — Detect existing open issue.**
 
-Search GitHub for an existing open issue whose title starts with `[F<ID>]`:
+Search the forge for an existing open issue whose title starts with `[F<ID>]`:
 
 ```
-gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5
+gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5      # GitHub
+glab issue list --search "[F<ID>]" --in title -O json --per-page 5                       # GitLab (number = iid, url = web_url)
 ```
 
 - **One open match** → skip creation. Record the existing URL for Step 7's output.
@@ -367,15 +368,22 @@ Implements **F<ID>: <Feature Name>**.
 **6.4 — Create the issue.**
 
 ```
+# GitHub
 gh issue create --title "<title>" --body "$(cat <<'EOF'
+<body content>
+EOF
+)"
+
+# GitLab
+glab issue create --title "<title>" --no-editor --yes --description "$(cat <<'EOF'
 <body content>
 EOF
 )"
 ```
 
-Capture the returned issue URL. Do NOT add labels, assignees, milestones, or projects — none are set by default. Teams that want them configure GitHub repo defaults or apply manually after creation.
+Capture the returned issue URL. Do NOT add labels, assignees, milestones, or projects — none are set by default. Teams that want them configure the forge's repo defaults or apply manually after creation.
 
-**6.5 — Failure handling.** If `gh` exits non-zero (auth, network, gh not installed, repo not connected), do NOT abort the run. The three files are already saved — that is the skill's primary deliverable. Record under `Soft-fails`: `"issue not created: <gh stderr excerpt>; run manually: gh issue create --title \"<title>\" --body-file <path-to-body>.md"`. Continue to Step 7.
+**6.5 — Failure handling.** If the forge CLI exits non-zero (auth, network, CLI not installed, repo not connected), do NOT abort the run. The three files are already saved — that is the skill's primary deliverable. Record under `Soft-fails`: `"issue not created: <gh stderr excerpt>; run manually: gh issue create (or glab issue create) --title \"<title>\" --body-file <path-to-body>.md"`. Continue to Step 7.
 
 ### Step 7: Output Result
 
@@ -457,7 +465,7 @@ Per-feature status tags: `new`, `already has spec (skip / regenerate?)`, `depend
 
 Proceed only on explicit "yes". On "no" or any negative/ambiguous response, abort cleanly without dispatching sub-agents and without creating any files. If the user wants to change the plan, they re-invoke the skill with updated input. Features marked "already has spec" are skipped by default; the user can request regeneration in the confirmation response (e.g., "yes, regenerate F07").
 
-**Issue creation prompt (only when `create-issue` flag was NOT in the batch input):** after the user answers "yes" to the consolidated plan above, ask one additional question: `"Also create a GitHub issue per feature in this batch? (y/n)"`. The answer applies to **every** feature in the batch — sub-agents do not ask individually. Record the answer:
+**Issue creation prompt (only when `create-issue` flag was NOT in the batch input):** after the user answers "yes" to the consolidated plan above, ask one additional question: `"Also create an issue per feature in this batch? (y/n)"`. The answer applies to **every** feature in the batch — sub-agents do not ask individually. Record the answer:
 - `y` / `yes` / `sim` → set the flag `create-issue` and forward it to every sub-agent prompt in B.5.
 - anything else → do not forward; sub-agents skip Step 6 issue creation.
 
