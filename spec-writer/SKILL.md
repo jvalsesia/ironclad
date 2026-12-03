@@ -383,7 +383,7 @@ EOF
 
 Capture the returned issue URL. Do NOT add labels, assignees, milestones, or projects — none are set by default. Teams that want them configure the forge's repo defaults or apply manually after creation.
 
-**6.5 — Failure handling.** If the forge CLI exits non-zero (auth, network, CLI not installed, repo not connected), do NOT abort the run. The three files are already saved — that is the skill's primary deliverable. Record under `Soft-fails`: `"issue not created: <gh stderr excerpt>; run manually: gh issue create (or glab issue create) --title \"<title>\" --body-file <path-to-body>.md"`. Continue to Step 7.
+**6.5 — Failure handling.** If the forge CLI exits non-zero (auth, network, CLI not installed, repo not connected), do NOT abort the run. The three files are already saved — that is the skill's primary deliverable. Record under `Soft-fails`: `"issue not created: <CLI stderr excerpt>; run manually: <retry command>"`, where the retry command is `gh issue create --title \"<title>\" --body-file <path-to-body>.md` on GitHub and `glab issue create --title \"<title>\" --description-file <path-to-body>.md --yes` on GitLab. Continue to Step 7.
 
 ### Step 7: Output Result
 
@@ -518,7 +518,7 @@ Each sub-agent skips the interactive interview (Step 2) and applies these defaul
 | Quality gates clarification (Step 2 — detected gates) | Auto-include every detected gate without asking; document the list under Assumptions so the user can review and override later. Do NOT block. |
 | Quality gates clarification (Step 2 — no gates detected) | Omit the `## Quality gates` section entirely; document the absence under Assumptions ("no quality gates detected in the project; section omitted"). Do NOT block. |
 | Issue creation (Step 6 — `create-issue` flag absent) | The orchestrator already resolved this in B.4 (asked once, propagated to every sub-agent). Sub-agent treats absence-here as "do not create"; the orchestrator only forwards `create-issue` when the user opted in at B.4. Do NOT prompt; do NOT create silently. |
-| Issue creation (Step 6 — `create-issue` flag present, forwarded by orchestrator) | Create the issue per Step 6 without prompting. On `gh` failure, log under `Soft-fails` (mirror the failure-mode rule from Step 6.5); do NOT block the sub-agent's success. |
+| Issue creation (Step 6 — `create-issue` flag present, forwarded by orchestrator) | Create the issue per Step 6 without prompting. On a `gh` / `glab` failure, log under `Soft-fails` (mirror the failure-mode rule from Step 6.5); do NOT block the sub-agent's success. |
 | Contract coverage gate failure in Batch Mode | Sub-agent fails the feature (no files saved). Reported back to orchestrator like any other failure (B.6) so the user can investigate |
 
 All other spec-writer rules (PRD-driven content, codebase pattern adherence, SPEC/PLAN validation, kebab-case naming, file structure) apply unchanged.
@@ -549,8 +549,9 @@ All other spec-writer rules (PRD-driven content, codebase pattern adherence, SPE
 - Apply the contract hard coverage gate before saving: if any in-scope PRD Section 9 AC has zero covering items, abort all three files
 - Bound contract Prerequisites by this feature's PRD Section 8 dependency closure: every declared resource (Persistent state, Static inputs, Configuration, Runtime services, External dependencies) is satisfiable from the feature itself or one of its declared dependencies. When an in-scope AC needs infrastructure that only a sibling feature outside the closure would normally produce, apply the **Preparation Pattern** (declare an F-internal stub/override/flag and require this feature to deliver it as part of its own scope) instead of referencing the sibling feature's real-world state
 - Apply Step 6 (Issue Creation) according to the documented flag/prompt logic — when the `create-issue` flag is present, create the issue without prompting; when it is absent in interactive single-feature mode, ask once before creating; when it is absent in Batch Mode, treat absence as "do not create" (the orchestrator already resolved the question in B.4)
-- Detect existing open issues via `gh issue list --search "[F<ID>] in:title" --state open --json number,url --limit 5` before creating a new one — if any match exists, skip creation and reuse the first match's URL in the spec-writer output
-- Treat `gh` failures during Step 6 as soft-fails — record under the spec-writer's `Soft-fails` output and continue; the spec files are already saved at Step 5 and must not be rolled back
+- Detect the forge from the `origin` remote (Step 6; `IRONCLAD_FORGE` overrides) and use `gh` on GitHub, `glab` on GitLab; never assume GitHub
+- Detect existing open issues with the forge's lookup from Step 6.2 (`gh issue list --search "[F<ID>] in:title" ...` / `glab issue list --search "[F<ID>]" --in title ...`) before creating a new one — if any match exists, skip creation and reuse the first match's URL in the spec-writer output
+- Treat `gh` / `glab` failures during Step 6 as soft-fails — record under the spec-writer's `Soft-fails` output and continue; the spec files are already saved at Step 5 and must not be rolled back
 
 **Never:**
 - Put actual code in spec (describe structure only)

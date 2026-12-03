@@ -448,7 +448,7 @@ Capture the returned PR/MR URL. If the create command fails, finalize with statu
 
 1. **Last-evaluator `keep env` (if user requested it AND the final status is not `success`)** — re-invoke evaluator one more time with `keep env` appended, so the user has a live environment to inspect. Log this re-invocation in the journal as a special "post-finalize" entry; its status is informational only (does not change the final orchestrator status).
 
-2. **Write the journal's final block** with: final status, total cycles, total commits across cycles (sum of phase commits + fix commits), paths to all eval-reports produced (one per evaluator invocation), aggregate failed/blocked items left, journal soft-fails, plus PR section: PR URL (when opened), or "PR not opened: <reason>" (when blocked or skipped due to default-branch / push failure / gh failure).
+2. **Write the journal's final block** with: final status, total cycles, total commits across cycles (sum of phase commits + fix commits), paths to all eval-reports produced (one per evaluator invocation), aggregate failed/blocked items left, journal soft-fails, plus PR section: PR URL (when opened), or "PR not opened: <reason>" (when blocked or skipped due to default-branch / push failure / forge CLI failure).
 
 3. **Release the lockfile** at `<feature-folder>/.orchestrate.lock`. Idempotent.
 

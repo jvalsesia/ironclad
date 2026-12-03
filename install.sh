@@ -219,7 +219,7 @@ for name in $skills; do
         command -v "$tool" >/dev/null 2>&1 || warn "$name needs \`$tool\`, which is not on PATH"
     done
     case "$name" in
-        implement-and-evaluate|spec-writer)
+        implement-and-evaluate|implement-and-evaluate-tmux|spec-writer)
             command -v gh >/dev/null 2>&1 || command -v glab >/dev/null 2>&1 \
                 || warn "$name needs \`gh\` (GitHub) or \`glab\` (GitLab), and neither is on PATH" ;;
     esac
