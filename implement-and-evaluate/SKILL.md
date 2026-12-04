@@ -15,6 +15,8 @@ The orchestrator never edits code itself. Never invokes any of the three skills 
 
 Read-only on the project except for the journal file, the lockfile, and the target feature's entry in `prd_progress.json`. Never modifies code, contracts, specs, plans. Never commits inline. Pushes and opens PRs ONLY in Step 7 (PR creation flow), and only when the loop reached `success` and the current branch is not the project's default branch.
 
+**Code map.** When `trail` is on PATH, the sub-skills find code through its map (`graft/`, git-ignored through `.git/info/exclude`): `implement-feature` builds it, then `evaluator` and `fix-runner` reuse it. That is where the token savings of a long retry loop come from. The orchestrator itself never builds, queries or initializes it, and never copies the `[trail] tokens saved ≈ …` lines of a subagent's output into the journal.
+
 ## INPUT
 
 Free-form. Same resolution as `implement-feature` and `evaluator`. Accepted shapes:

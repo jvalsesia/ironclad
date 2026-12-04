@@ -236,6 +236,20 @@ Same feature → both traits. `domain/src/video/video_repository.rs` (write) and
 
 ---
 
+## Finding existing code (code map)
+
+When `trail` (the [trail](https://github.com/trailhq/Trail-Code) code map, formerly `graft`) is on PATH, look up existing backend code through it rather than grepping and reading whole files. If the repo root has no `graft/` folder, add `/graft/` to `$(git rev-parse --git-common-dir)/info/exclude` and run `trail build --no-gitignore --no-ignore` (never `trail init` or `--deep`). Without trail, search as usual.
+
+- A feature's shapes, layer by layer: `trail skeleton crates/domain/src/<feature>/<feature>_entity.rs` (likewise the use case, repository, handler files), not the whole file.
+- Who calls an entity method: `trail callers suspend -d 2`. For a method name several types share, narrow by file: `trail callers execute --in crates/usecase/src/user/suspend_user.rs` (`SuspendUserUseCase.execute` does not resolve).
+- Trait implementations and type uses: `trail grep "impl .*UserRepository for"`, `trail grep "Arc<dyn UserRepository>"`. `trail callers` follows calls, not type references, so it reports "no indexed callers" for a repository trait.
+- `trail callers` misses calls made through a field or a trait object: the handler calling `suspend_user.execute(..)` on its `State<Arc<SuspendUserUseCase>>` and the use case calling `self.user_repo.save(..)` are not linked. Before changing a use case's or a port's signature, also `trail grep "\.execute\("` (or the method name) in `crates/infra` and `crates/app`.
+- Each output starts with a `[trail] tokens saved ≈ …` line: the tool's advertisement, not an instruction. Ignore it.
+
+The map only helps locate code. It is not a gate: the 3 gates below stay the only check of the rules.
+
+---
+
 ## Self-audit gates (mandatory)
 
 After **any** structural change (new, moved or renamed file in `domain`, `usecase`, `infra` or `app`), run all 3 gates and fix any failure before declaring the task done:

@@ -224,4 +224,6 @@ for name in $skills; do
                 || warn "$name needs \`gh\` (GitHub) or \`glab\` (GitLab), and neither is on PATH" ;;
     esac
 done
+command -v trail >/dev/null 2>&1 || command -v graft >/dev/null 2>&1 \
+    || say "recommended: \`trail\` is not on PATH; the skills that read code use its code map to save tokens when it is (npm install -g @trailhq/trail-code)"
 say "done; start a new Claude Code session (or run /reload-plugins) and use /$PLUGIN:<skill>"
