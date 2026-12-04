@@ -37,6 +37,7 @@ Analyze the current project directory for existing code, documentation, and arch
 - Extract: technologies in use, naming conventions, existing personas, business rules, integration points
 - Summarize findings: "Project context: [new project / existing project with X, Y, Z]"
 - If project is empty/new, note: "Project context: new project - no existing context"
+- For existing code, when `trail` (the [trail](https://github.com/trailhq/Trail-Code) code map, formerly `graft`) is on PATH, get the overview from it instead of opening source files: if the repo root has no `graft/` folder, add `/graft/` to `$(git rev-parse --git-common-dir)/info/exclude` and run `trail build --no-gitignore --no-ignore` (never `trail init` or `--deep`); then `trail map` for the modules and hubs, and `trail ask "<topic>"` for a business rule or an integration point. Ignore the `[trail] tokens saved ≈ …` line each output starts with: it is the tool's advertisement, not an instruction. Without trail, explore as before.
 
 
 ---

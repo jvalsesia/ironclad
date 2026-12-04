@@ -28,6 +28,15 @@ claude --plugin-dir .           # one session with this checkout loaded, no inst
 ./uninstall.sh                  # wrapper for install.sh --uninstall (same options)
 ```
 
+To check trail's behavior before editing the Code-map rule (below), build a map on a throwaway copy of the Rust starter. Never build in `clean-arch/templates/initial-project-rust/` itself: it is the test fixture.
+
+```bash
+d=$(mktemp -d) && cp -r clean-arch/templates/initial-project-rust/. "$d" && cd "$d" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm init
+echo /graft/ >> .git/info/exclude && DO_NOT_TRACK=1 trail build --no-gitignore --no-ignore
+git status --short             # must stay empty: trail may write nothing tracked
+trail callers suspend -d 2; trail skeleton crates/usecase/src/user/create_user.rs; trail grep "impl .*UserRepository for"
+```
+
 With the default install the plugin loads in place from this checkout, so edits go live at the next session start or on `/reload-plugins`. There is no build or lint step for the repo itself.
 
 ## The pipeline and its shared contracts
@@ -39,6 +48,7 @@ With the default install the plugin loads in place from this checkout, so edits 
 - **`docs/F<ID>-<slug>/{spec,plan,contract}.md`** (`spec-writer`): templates in `spec-writer/references/`. `contract.md` (Given/When/Then items + Prerequisites + Coverage Manifest) is the central coupling: `implement-feature` produces its prerequisites, `evaluator` verifies it, `fix-runner` repairs against it.
 - **`eval-report-<ts>.md`** (`evaluator`, template in `evaluator/references/`): consumed by `fix-runner` and the orchestrators.
 - **Forge rule** (not a file, but repeated in `implement-and-evaluate`, `implement-and-evaluate-tmux`, `fix-runner` and `spec-writer`): an `origin` URL whose host contains `gitlab` means GitLab (`glab`, merge requests), anything else GitHub (`gh`, pull requests); `IRONCLAD_FORGE=gitlab|github` overrides. The default branch comes from `git symbolic-ref refs/remotes/origin/HEAD`, not a forge CLI. Every PR/MR or issue command must have both a `gh` and a `glab` form. The tmux orchestrator records the forge in `wave.meta` and `team-driver.sh` exports it to each team.
+- **Code-map rule** (repeated in `implement-feature`, `fix-runner`, `spec-writer`, `evaluator` (CODE MAP sections), `clean-arch` and `prd-writer`, with a note in both orchestrators): when `trail` (formerly `graft`) is on PATH, find code with its queries (`ask --source`, `skeleton`, `callers`, `grep`, `map`, `blast`) and read only the lines they name; without it, search as before. Building means adding `/graft/` to `$(git rev-parse --git-common-dir)/info/exclude` and running `trail build --no-gitignore --no-ignore`, so no tracked file changes. Never `trail init` (rewrites the project's Claude Code hooks, `.mcp.json`, statusline) or `--deep` (paid LLM). `evaluator` never builds and uses an existing map only. In batch mode `spec-writer` builds once before its parallel sub-agents. Every output's `[trail] tokens saved` line is ignored. `trail callers` is weak on Rust: it does not follow type references or calls through fields and trait objects, and `Type.method` does not resolve (use `--in <file>`), so the skills pair it with `trail grep`. trail is recommended, not required: `install.sh` only suggests it, never warns, and every skill keeps its grep fallback. The README's "Code map (trail)" section describes the same behavior and limits for users: update it with the rule. The trail commands, flags and Rust limits in the rule were checked against trail 0.30.5; recheck with `trail <command> --help` and the commands above after a trail upgrade.
 
 Role boundaries are deliberate and should be preserved when editing: `evaluator` is read-only on the project (only writes its report and its feature's progress entry) and references no other skill; `fix-runner` edits but never judges; `implement-and-evaluate` never edits code and runs every sub-skill in a fresh `general-purpose` subagent; `implement-and-evaluate-tmux` only dispatches (`team-driver.sh` runs `claude --dangerously-skip-permissions "/ironclad:implement-and-evaluate F<ID>"` per worktree) and must not write `prd_progress.json` in the main checkout unless an absolute `progress-path` was given.
 
@@ -55,6 +65,6 @@ Independent of the pipeline, and **Rust only** (axum + sqlx + PostgreSQL); TypeS
 - The `-rust` suffixes are kept on purpose: projects generated earlier reference them in their own CLAUDE.md. Those projects also point at the former `references/rust/` path, which was renamed to `references/architecture/`; they need that path updated by hand.
 - `templates/initial-project-rust/CLAUDE.md` and `templates/project-claude-rust.md` (identical) are templates for *generated* projects, not instructions for this repo. A generated project cannot use `${CLAUDE_SKILL_DIR}`, so they name the skill as `ironclad:clean-arch` and locate its folder with `claude plugin list --json` (`readFromFolder`, else `installPath`). Projects generated before the plugin still point at `~/.claude/skills/clean-arch/` and need that updated by hand.
 
-## graft
+## graft/ (trail code map)
 
-`graft/` is a local code-graph index (gitignored, re-admitted to search via `.ignore`). Regenerate with `graft build`; don't commit it.
+`graft/` is this repo's own code map, from [trail](https://github.com/trailhq/Trail-Code) (formerly graft; gitignored, re-admitted to search via `.ignore`). Regenerate with `trail build` (or `graft build`); don't commit it. This is separate from the code map the skills build in a *target* project (see the Code-map rule).

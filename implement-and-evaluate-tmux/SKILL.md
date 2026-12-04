@@ -91,6 +91,8 @@ Per run:
 
 This skill itself never edits source code, never commits, never opens PRs. Code/commits/PRs are produced by the per-team `/ironclad:implement-and-evaluate` invocations, each from its own worktree.
 
+**Code map.** When `trail` is on PATH, each team's sub-skills build and use their own code map in their worktree (`graft/` is git-ignored, so a new worktree starts without one). The `/graft/` line they add to `.git/info/exclude` lives in the shared git directory and covers every worktree. The dispatcher neither builds nor queries the map.
+
 ---
 
 ## EXECUTION STEPS
